@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Flappy Bird 3D - Storm & Skull Edition</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #031028;
+            font-family: 'Kanit', sans-serif, Arial;
+            touch-action: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            display: block;
+            transition: filter 0.8s ease-in-out;
+        }
+
+        /* เอฟเฟกต์เบลอเมื่อหน้าจอ Game Over */
+        #canvas-container.blurred {
+            filter: blur(12px) brightness(0.6);
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        #score-display {
+            font-size: 4.8rem;
+            font-weight: 800;
+            color: #ffffff;
+            text-shadow: 0 4px 15px rgba(0,0,0,0.9), 0 0 25px rgba(0, 150, 255, 0.8);
+            text-align: center;
+            margin-top: 5vh;
+            z-index: 10;
+        }
+
+        #start-screen, #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(3, 10, 28, 0.75);
+            backdrop-filter: blur(8px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            z-index: 20;
+            color: white;
+            text-align: center;
+            padding: 20px;
+            transition: opacity 0.5s ease;
+        }
+
+        h1 {
+            font-size: 3.4rem;
+            font-weight: 800;
+            margin-bottom: 10px;
+            background: linear-gradient(180deg, #ffffff 0%, #38ef7d 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 10px 20px rgba(0,0,0,0.6);
+        }
+
+        p {
+            font-size: 1.25rem;
+            margin-bottom: 30px;
+            color: #e0e6ed;
+            line-height: 1.6;
+            max-width: 440px;
+        }
+
+        .btn {
+            padding: 16px 48px;
+            font-size: 1.5rem;
+            font-weight: 600;
+            font-family: 'Kanit', sans-serif;
+            color: white;
+            background: linear-gradient(135deg, #00c6ff, #0072ff);
+            border: none;
+            border-radius: 50px;
+            box-shadow: 0 10px 25px rgba(0, 114, 255, 0.5);
+            cursor: pointer;
+            transition: all 0.2s ease;
+            outline: none;
+        }
+
+        .btn:hover {
+            transform: translateY(-3px) scale(1.03);
+            box-shadow: 0 15px 30px rgba(0, 114, 255, 0.8);
+        }
+
+        .btn:active {
+            transform: translateY(1px) scale(0.98);
+        }
+
+        .hidden {
+            display: none !important;
+            opacity: 0;
+        }
+    </style>
+    <!-- Three.js Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="canvas-container"></div>
+    
+    <div id="ui-layer">
+        <div id="score-display">0</div>
+    </div>
+
+    <div id="start-screen">
+        <h1>Flappy Bird 3D</h1>
+        <p>กดคลิกเมาส์ค้างไว้ หรือแตะหน้าจอค้างเพื่อพ่นไฟบินขึ้น<br>ฝ่าพายุเมฆดำ และระวังสายฟ้าแลบ!<br>หลบท่อเขียวเพื่อสะสมคะแนนสูงๆ</p>
+        <button id="start-btn" class="btn">เริ่มเกม</button>
+    </div>
+
+    <div id="game-over-screen" class="hidden">
+        <h1 style="background: linear-gradient(180deg, #ffffff 0%, #ff4b2b 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">จบเกม!</h1>
+        <p>คะแนนที่คุณทำได้: <span id="final-score" style="font-size: 3rem; font-weight: 800; color: #ffeb3b; display: block; margin-top: 10px;">0</span></p>
+        <button id="restart-btn" class="btn" style="background: linear-gradient(135deg, #ff416c, #ff4b2b); box-shadow: 0 10px 25px rgba(255, 65, 108, 0.5);">เริ่มต้นใหม่</button>
+    </div>
+</div>
+
+<script>
+    window.onload = function() {
+        // --- ตัวแปรควบคุมเกม ---
+        let score = 0;
+        let gameActive = false;
+        let isDying = false; // สถานะกำลังรอแสดงผลกะโหลกก่อนเบลอ
+        let birdVelocityY = 0;
+        let isMouseDown = false;
+        
+        // ฟิสิกส์
+        const gravity = -0.012;
+        const liftStrength = 0.14;
+        let pipeSpeed = 0.09;
+        
+        const GROUND_Y = -11.5; // ระดับความสูงพื้นหญ้า
+        
+        // --- ตั้งค่า Three.js ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        
+        // ท้องฟ้าสีน้ำเงินสว่างสดใส (Bright Royal Blue Background)
+        const skyColor = new THREE.Color(0x0c3b88);
+        scene.background = skyColor;
+        scene.fog = new THREE.FogExp2(0x0c3b88, 0.015);
+
+        // กล้อง 3D (Z=24)
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 24; 
+
+        // Renderer
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        // --- ระบบแสงเงา ---
+        const ambientLight = new THREE.AmbientLight(0xd0e0ff, 0.7);
+        scene.add(ambientLight);
+
+        // แสงสว่างส่องตัดกับตึกสีดำ
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+        dirLight.position.set(12, 25, 15);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 1024;
+        dirLight.shadow.mapSize.height = 1024;
+        scene.add(dirLight);
+
+        // แสงสลัวต้านหลัง
+        const backLight = new THREE.DirectionalLight(0x1133aa, 0.6);
+        backLight.position.set(-10, -10, -10);
+        scene.add(backLight);
+
+        // แสงสายฟ้า (Lightning Point Light)
+        const lightningLight = new THREE.PointLight(0xb0e0ff, 0, 100);
+        lightningLight.position.set(0, 12, 5);
+        scene.add(lightningLight);
+
+        // --- เอฟเฟกต์เมฆพายุ และ สายฟ้าด้านบน (Storm Clouds & Lightning) ---
+        const stormClouds = [];
+        const cloudGroup = new THREE.Group();
+        const darkCloudMat = new THREE.MeshStandardMaterial({
+            color: 0x121824,
+            roughness: 0.9,
+            metalness: 0.1,
+            flatShading: true
+        });
+
+        // สร้างก้อนเมฆทึบสีดำย้อนแสงพายุ
+        function createCloudCluster(x, y, z) {
+            const cluster = new THREE.Group();
+            const puffCount = 5 + Math.floor(Math.random() * 4);
+            for (let i = 0; i < puffCount; i++) {
+                const radius = 1.2 + Math.random() * 1.5;
+                const puffGeo = new THREE.DodecahedronGeometry(radius, 1);
+                const puff = new THREE.Mesh(puffGeo, darkCloudMat);
+                puff.position.set(
+                    (Math.random() - 0.5) * 3.5,
+                    (Math.random() - 0.5) * 1.2,
+                    (Math.random() - 0.5) * 2
+                );
+                puff.castShadow = true;
+                cluster.add(puff);
+            }
+            cluster.position.set(x, y, z);
+            return cluster;
+        }
+
+        // วางเมฆพายุเป็นแนวแถวด้านบน
+        for (let i = 0; i < 12; i++) {
+            const cloud = createCloudCluster(-35 + i * 7, 10 + Math.random() * 3, -2 - Math.random() * 4);
+            cloudGroup.add(cloud);
+            stormClouds.push(cloud);
+        }
+        scene.add(cloudGroup);
+
+        // เมฆดำฉากหลังลอยต่ำ (Background Dark Clouds)
+        const bgCloudGroup = new THREE.Group();
+        for (let i = 0; i < 8; i++) {
+            const bgCloud = createCloudCluster(-40 + i * 11, -1 + Math.random() * 6, -12 - Math.random() * 5);
+            bgCloud.scale.set(1.5, 1.2, 1.5);
+            bgCloudGroup.add(bgCloud);
+        }
+        scene.add(bgCloudGroup);
+
+        // --- ฉากตึกสีดำคมชัด (Black Skyline) ---
+        const cityGroup = new THREE.Group();
+        // ตึกสีดำสนิทเพื่อตัดกับฟ้าสว่างใสด้านหลัง
+        const buildingMat = new THREE.MeshStandardMaterial({ 
+            color: 0x05070a, 
+            roughness: 0.8,
+            metalness: 0.2
+        });
+        
+        const buildingCount = 35;
+        for (let i = 0; i < buildingCount; i++) {
+            const width = 1.4 + Math.random() * 2.6;
+            const height = 6 + Math.random() * 10;
+            const depth = 2.5;
+            const bGeo = new THREE.BoxGeometry(width, height, depth);
+            const building = new THREE.Mesh(bGeo, buildingMat);
+            
+            building.position.x = -35 + (i * 2.2);
+            building.position.y = GROUND_Y + (height / 2);
+            building.position.z = -6 - Math.random() * 4;
+            building.castShadow = true;
+            building.receiveShadow = true;
+            cityGroup.add(building);
+        }
+        scene.add(cityGroup);
+
+        // --- พื้นดินและพื้นหญ้า (Block Dirt & Grass Ground) ---
+        const groundGroup = new THREE.Group();
+        const groundTiles = [];
+        const TILE_WIDTH = 4;
+        const TOTAL_TILES = 20;
+
+        const grassMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.6 });
+        const dirtMat = new THREE.MeshStandardMaterial({ color: 0x4e342e, roughness: 0.9 });
+        const grassTuftMat = new THREE.MeshStandardMaterial({ color: 0x43a047, roughness: 0.5 });
+
+        for (let i = 0; i < TOTAL_TILES; i++) {
+            const tile = new THREE.Group();
+            
+            // ชั้นหญ้าด้านบน
+            const grassGeo = new THREE.BoxGeometry(TILE_WIDTH, 0.6, 6);
+            const grassMesh = new THREE.Mesh(grassGeo, grassMat);
+            grassMesh.position.y = 0.3;
+            grassMesh.receiveShadow = true;
+            tile.add(grassMesh);
+
+            // ชั้นบล็อกดินด้านล่าง
+            const dirtGeo = new THREE.BoxGeometry(TILE_WIDTH, 8, 6);
+            const dirtMesh = new THREE.Mesh(dirtGeo, dirtMat);
+            dirtMesh.position.y = -4;
+            dirtMesh.receiveShadow = true;
+            tile.add(dirtMesh);
+
+            // ก้อนหญ้าประดับบนพื้นเล็กๆ
+            for (let g = 0; g < 3; g++) {
+                const tuftGeo = new THREE.BoxGeometry(0.35, 0.25, 0.35);
+                const tuft = new THREE.Mesh(tuftGeo, grassTuftMat);
+                tuft.position.set(-1.2 + g * 1.1 + Math.random() * 0.2, 0.7, (Math.random() - 0.5) * 4);
+                tile.add(tuft);
+            }
+
+            tile.position.x = -30 + (i * TILE_WIDTH);
+            tile.position.y = GROUND_Y;
+            groundGroup.add(tile);
+            groundTiles.push(tile);
+        }
+        scene.add(groundGroup);
+
+        // --- โมเดลนกสีแดง 3D ---
+        const birdGroup = new THREE.Group();
+        
+        // ลำตัว
+        const bodyGeo = new THREE.SphereGeometry(0.7, 32, 32);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xee1111, roughness: 0.3, metalness: 0.1 });
+        const birdBody = new THREE.Mesh(bodyGeo, bodyMat);
+        birdBody.castShadow = true;
+        birdGroup.add(birdBody);
+
+        // ตาขาว-ตาดำ
+        const eyeGeo = new THREE.SphereGeometry(0.2, 16, 16);
+        const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1 });
+        const pupilGeo = new THREE.SphereGeometry(0.09, 16, 16);
+        const pupilMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.1 });
+
+        const leftEye = new THREE.Mesh(eyeGeo, eyeWhiteMat);
+        leftEye.position.set(0.45, 0.2, 0.45);
+        const leftPupil = new THREE.Mesh(pupilGeo, pupilMat);
+        leftPupil.position.set(0.12, 0, 0.12);
+        leftEye.add(leftPupil);
+        birdGroup.add(leftEye);
+
+        const rightEye = new THREE.Mesh(eyeGeo, eyeWhiteMat);
+        rightEye.position.set(0.45, 0.2, -0.45);
+        const rightPupil = new THREE.Mesh(pupilGeo, pupilMat);
+        rightPupil.position.set(0.12, 0, -0.12);
+        rightEye.add(rightPupil);
+        birdGroup.add(rightEye);
+
+        // ปาก
+        const beakGeo = new THREE.ConeGeometry(0.22, 0.7, 16);
+        const beakMat = new THREE.MeshStandardMaterial({ color: 0xffaa00, roughness: 0.4 });
+        const beak = new THREE.Mesh(beakGeo, beakMat);
+        beak.rotation.z = -Math.PI / 2;
+        beak.position.set(0.8, -0.1, 0);
+        birdGroup.add(beak);
+
+        // ปีก
+        const wingGeo = new THREE.BoxGeometry(0.6, 0.1, 0.9);
+        const wingLeft = new THREE.Mesh(wingGeo, bodyMat);
+        wingLeft.position.set(-0.2, 0, 0.8);
+        wingLeft.castShadow = true;
+        birdGroup.add(wingLeft);
+        
+        const wingRight = new THREE.Mesh(wingGeo, bodyMat);
+        wingRight.position.set(-0.2, 0, -0.8);
+        wingRight.castShadow = true;
+        birdGroup.add(wingRight);
+
+        // ขา
+        const legGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.6, 8);
+        const legLeft = new THREE.Mesh(legGeo, beakMat);
+        legLeft.position.set(-0.2, -0.8, 0.25);
+        birdGroup.add(legLeft);
+        const legRight = new THREE.Mesh(legGeo, beakMat);
+        legRight.position.set(-0.2, -0.8, -0.25);
+        birdGroup.add(legRight);
+
+        birdGroup.position.set(-6, 0, 0);
+        scene.add(birdGroup);
+
+        // --- เอฟเฟกต์ไฟตอนกดบิน (Fire Thruster Particles) ---
+        const fireParticles = [];
+        const fireGroup = new THREE.Group();
+        scene.add(fireGroup);
+
+        function spawnFireParticle() {
+            const size = 0.25 + Math.random() * 0.22;
+            const pGeo = new THREE.SphereGeometry(size, 8, 8);
+            
+            const colors = [0xff1100, 0xff6600, 0xffcc00];
+            const pMat = new THREE.MeshBasicMaterial({
+                color: colors[Math.floor(Math.random() * colors.length)],
+                transparent: true,
+                opacity: 0.95
+            });
+            
+            const p = new THREE.Mesh(pGeo, pMat);
+            p.position.set(
+                birdGroup.position.x - 0.7 + (Math.random() - 0.5) * 0.2,
+                birdGroup.position.y - 0.2 + (Math.random() - 0.5) * 0.2,
+                birdGroup.position.z + (Math.random() - 0.5) * 0.3
+            );
+            
+            p.userData = {
+                vx: -0.16 - Math.random() * 0.12,
+                vy: (Math.random() - 0.5) * 0.08,
+                life: 1.0
+            };
+            
+            fireGroup.add(p);
+            fireParticles.push(p);
+        }
+
+        function updateFireParticles() {
+            for (let i = fireParticles.length - 1; i >= 0; i--) {
+                const p = fireParticles[i];
+                p.position.x += p.userData.vx;
+                p.position.y += p.userData.vy;
+                p.userData.life -= 0.08;
+                p.scale.multiplyScalar(0.92);
+                p.material.opacity = p.userData.life;
+
+                if (p.userData.life <= 0) {
+                    fireGroup.remove(p);
+                    p.geometry.dispose();
+                    p.material.dispose();
+                    fireParticles.splice(i, 1);
+                }
+            }
+        }
+
+        // --- เอฟเฟกต์วิญญาณหัวกะโหลกลอยเมื่อตาย (Skull Ghost Effect) ---
+        let skullGhost = null;
+
+        function createSkullGhost(x, y, z) {
+            if (skullGhost) {
+                scene.remove(skullGhost);
+            }
+
+            const ghostGroup = new THREE.Group();
+
+            const ghostMat = new THREE.MeshStandardMaterial({
+                color: 0xeeffff,
+                roughness: 0.2,
+                transparent: true,
+                opacity: 0.9,
+                emissive: 0x225577
+            });
+
+            // 1. กะโหลกส่วนบน
+            const craniumGeo = new THREE.SphereGeometry(0.8, 16, 16);
+            const cranium = new THREE.Mesh(craniumGeo, ghostMat);
+            ghostGroup.add(cranium);
+
+            // 2. ฟัน/กรามล่าง
+            const jawGeo = new THREE.BoxGeometry(0.55, 0.45, 0.55);
+            const jaw = new THREE.Mesh(jawGeo, ghostMat);
+            jaw.position.set(0, -0.5, 0);
+            ghostGroup.add(jaw);
+
+            // 3. เบ้าตาดำลึก
+            const eyeGeo = new THREE.SphereGeometry(0.22, 12, 12);
+            const darkMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+            
+            const leftEye = new THREE.Mesh(eyeGeo, darkMat);
+            leftEye.position.set(0.32, 0.1, 0.6);
+            ghostGroup.add(leftEye);
+
+            const rightEye = new THREE.Mesh(eyeGeo, darkMat);
+            rightEye.position.set(-0.32, 0.1, 0.6);
+            ghostGroup.add(rightEye);
+
+            // 4. จมูกกะโหลก
+            const noseGeo = new THREE.ConeGeometry(0.12, 0.22, 8);
+            const nose = new THREE.Mesh(noseGeo, darkMat);
+            nose.position.set(0, -0.15, 0.68);
+            nose.rotation.x = Math.PI;
+            ghostGroup.add(nose);
+
+            // 5. ควันวิญญาณส่วนล่าง
+            const tailGeo = new THREE.ConeGeometry(0.55, 1.4, 12);
+            const tail = new THREE.Mesh(tailGeo, ghostMat);
+            tail.position.set(0, -1.2, 0);
+            tail.rotation.x = Math.PI;
+            ghostGroup.add(tail);
+
+            ghostGroup.position.set(x, y + 0.5, z + 0.5);
+            ghostGroup.scale.set(1.3, 1.3, 1.3);
+            ghostGroup.userData = {
+                opacity: 1.0,
+                vy: 0.035
+            };
+
+            scene.add(ghostGroup);
+            skullGhost = ghostGroup;
+        }
+
+        function updateSkullGhost() {
+            if (!skullGhost) return;
+
+            skullGhost.position.y += skullGhost.userData.vy;
+            skullGhost.position.x += Math.sin(skullGhost.position.y * 4) * 0.025; // ส่ายไปมา
+            skullGhost.rotation.y += 0.02;
+
+            skullGhost.traverse((child) => {
+                if (child.isMesh && child.material.transparent) {
+                    child.material.opacity = Math.max(0, skullGhost.userData.opacity);
+                }
+            });
+        }
+
+        // --- สิ่งกีดขวางท่อสีเขียว ---
+        const pipes = [];
+        const pipeGeo = new THREE.CylinderGeometry(1.5, 1.5, 30, 32);
+        const pipeMat = new THREE.MeshStandardMaterial({ 
+            color: 0x1fcc1f, 
+            roughness: 0.4,
+            metalness: 0.2
+        });
+        
+        const gapSize = 5.3;
+        const spawnX = 18;
+        
+        function createPipe() {
+            const pipeGroup = new THREE.Group();
+            const gapCenterY = -2 + (Math.random() - 0.5) * 8; 
+
+            // ท่อบน
+            const topPipe = new THREE.Mesh(pipeGeo, pipeMat);
+            topPipe.position.y = gapCenterY + (30 / 2) + (gapSize / 2);
+            topPipe.castShadow = true;
+            topPipe.receiveShadow = true;
+            pipeGroup.add(topPipe);
+
+            // ท่อล่าง
+            const bottomPipe = new THREE.Mesh(pipeGeo, pipeMat);
+            bottomPipe.position.y = gapCenterY - (30 / 2) - (gapSize / 2);
+            bottomPipe.castShadow = true;
+            bottomPipe.receiveShadow = true;
+            pipeGroup.add(bottomPipe);
+
+            // ปากท่อ
+            const lipGeo = new THREE.CylinderGeometry(1.7, 1.7, 1.0, 32);
+            const topLip = new THREE.Mesh(lipGeo, pipeMat);
+            topLip.position.y = gapCenterY + (gapSize / 2) + 0.5;
+            topLip.castShadow = true;
+            pipeGroup.add(topLip);
+            
+            const bottomLip = new THREE.Mesh(lipGeo, pipeMat);
+            bottomLip.position.y = gapCenterY - (gapSize / 2) - 0.5;
+            bottomLip.castShadow = true;
+            pipeGroup.add(bottomLip);
+
+            pipeGroup.position.x = spawnX;
+            pipeGroup.userData = {
+                passed: false,
+                topBound: gapCenterY + (gapSize / 2),
+                bottomBound: gapCenterY - (gapSize / 2)
+            };
+
+            scene.add(pipeGroup);
+            pipes.push(pipeGroup);
+        }
+
+        // --- ระบบ UI และการเล่น ---
+        const containerElem = document.getElementById('canvas-container');
+        const scoreDisplay = document.getElementById('score-display');
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const startBtn = document.getElementById('start-btn');
+        const restartBtn = document.getElementById('restart-btn');
+        const finalScoreDisplay = document.getElementById('final-score');
+
+        function startGame() {
+            score = 0;
+            scoreDisplay.innerText = score;
+            birdVelocityY = 0;
+            birdGroup.position.set(-6, 0, 0);
+            birdGroup.rotation.z = 0;
+            isMouseDown = false;
+            isDying = false;
+            
+            containerElem.classList.remove('blurred');
+
+            if (skullGhost) {
+                scene.remove(skullGhost);
+                skullGhost = null;
+            }
+
+            pipes.forEach(p => scene.remove(p));
+            pipes.length = 0;
+            
+            createPipe();
+            
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            gameActive = true;
+        }
+
+        function triggerGameOverSequence() {
+            if (!gameActive || isDying) return;
+            gameActive = false;
+            isDying = true;
+            isMouseDown = false;
+            
+            // 1. นกหยุดทันที ปรากฏวิญญาณกะโหลกลอยขึ้น
+            createSkullGhost(birdGroup.position.x, birdGroup.position.y, birdGroup.position.z);
+
+            // 2. หน่วงเวลา 3 วินาที (3000ms) ก่อนเบลอหน้าจอและขึ้นเมนูเริ่มต้นใหม่
+            setTimeout(() => {
+                if (isDying) {
+                    containerElem.classList.add('blurred');
+                    finalScoreDisplay.innerText = score;
+                    gameOverScreen.classList.remove('hidden');
+                    isDying = false;
+                }
+            }, 3000);
+        }
+
+        // --- การควบคุมด้วย Touch / Mouse ---
+        const handleInputStart = (e) => {
+            if(e.target === startBtn || e.target === restartBtn) return;
+            if (gameActive && !isDying) {
+                isMouseDown = true;
+            }
+        };
+
+        const handleInputEnd = () => {
+            isMouseDown = false;
+        };
+
+        window.addEventListener('mousedown', handleInputStart);
+        window.addEventListener('mouseup', handleInputEnd);
+        window.addEventListener('touchstart', handleInputStart, { passive: true });
+        window.addEventListener('touchend', handleInputEnd, { passive: true });
+
+        startBtn.addEventListener('click', startGame);
+        restartBtn.addEventListener('click', startGame);
+
+        // --- Main Animation Loop ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const time = clock.getElapsedTime();
+
+            // 1. เอฟเฟกต์สายฟ้าแลบสุ่มเป็นจังหวะ
+            if (Math.random() < 0.015) {
+                lightningLight.intensity = 3 + Math.random() * 4;
+                lightningLight.position.x = (Math.random() - 0.5) * 40;
+            } else {
+                lightningLight.intensity *= 0.85; // ค่อยๆ ดับลง
+            }
+
+            // 2. เลื่อนเมฆพายุและเมฆหลัง
+            cloudGroup.children.forEach(c => {
+                if (gameActive) c.position.x -= 0.03;
+                if (c.position.x < -40) c.position.x = 40;
+            });
+            bgCloudGroup.children.forEach(c => {
+                if (gameActive) c.position.x -= 0.015;
+                if (c.position.x < -45) c.position.x = 45;
+            });
+
+            // 3. เลื่อนตึกเมืองสีดำ
+            cityGroup.children.forEach(b => {
+                if (gameActive) b.position.x -= 0.015;
+                if (b.position.x < -35) b.position.x = 35;
+            });
+
+            // 4. เลื่อนบล็อกดินพื้นหญ้า
+            groundTiles.forEach(tile => {
+                if (gameActive) tile.position.x -= pipeSpeed;
+                if (tile.position.x < -30) {
+                    tile.position.x += TOTAL_TILES * TILE_WIDTH;
+                }
+            });
+
+            // อัปเดตวิญญาณกะโหลก
+            updateSkullGhost();
+
+            if (gameActive && !isDying) {
+                // ฟิสิกส์การบิน + ไฟพ่น
+                if (isMouseDown) {
+                    birdVelocityY = liftStrength;
+                    birdGroup.rotation.z = Math.PI / 8;
+                    
+                    wingLeft.rotation.x = Math.sin(time * 30) * 0.8;
+                    wingRight.rotation.x = -Math.sin(time * 30) * 0.8;
+
+                    spawnFireParticle();
+                    spawnFireParticle();
+                } else {
+                    birdVelocityY += gravity;
+                    birdGroup.rotation.z -= 0.015;
+                    if (birdGroup.rotation.z < -Math.PI / 4) birdGroup.rotation.z = -Math.PI / 4;
+                    
+                    wingLeft.rotation.x = 0;
+                    wingRight.rotation.x = 0;
+                }
+
+                birdGroup.position.y += birdVelocityY;
+
+                // ชนพื้นหญ้า หรือ บินสูงเกินขอบบน
+                if (birdGroup.position.y <= GROUND_Y + 1.2 || birdGroup.position.y > 14) {
+                    triggerGameOverSequence();
+                }
+
+                // เคลื่อนที่สิ่งกีดขวางท่อ
+                for (let i = pipes.length - 1; i >= 0; i--) {
+                    const pipe = pipes[i];
+                    pipe.position.x -= pipeSpeed;
+
+                    // ตรวจชนท่อ
+                    if (pipe.position.x - 1.8 < birdGroup.position.x + 0.6 &&
+                        pipe.position.x + 1.8 > birdGroup.position.x - 0.6) {
+                        
+                        if (birdGroup.position.y + 0.5 > pipe.userData.topBound || 
+                            birdGroup.position.y - 0.5 < pipe.userData.bottomBound) {
+                            triggerGameOverSequence();
+                        }
+                    }
+
+                    // สะสมคะแนน
+                    if (!pipe.userData.passed && pipe.position.x < birdGroup.position.x) {
+                        score++;
+                        scoreDisplay.innerText = score;
+                        pipe.userData.passed = true;
+                    }
+
+                    // ลบท่อที่พ้นจอ
+                    if (pipe.position.x < -20) {
+                        scene.remove(pipe);
+                        pipes.splice(i, 1);
+                    }
+                }
+
+                // สร้างท่อถัดไป
+                if (pipes.length === 0 || pipes[pipes.length - 1].position.x < 4) {
+                    createPipe();
+                }
+            } else if (!startScreen.classList.contains('hidden')) {
+                // แอนิเมชันนกลอยตัวหน้าเริ่มเกม
+                birdGroup.position.y = Math.sin(time * 2) * 0.5;
+                wingLeft.rotation.x = Math.sin(time * 8) * 0.3;
+                wingRight.rotation.x = -Math.sin(time * 8) * 0.3;
+            }
+
+            // อัปเดตพาร์ติเคิลไฟ
+            updateFireParticles();
+
+            renderer.render(scene, camera);
+        }
+
+        // Responsive หน้าจอ
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // เริ่มเกมลูป
+        animate();
+    };
+</script>
+</body>
+</html>
